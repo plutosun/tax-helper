@@ -94,8 +94,10 @@ public sealed class OpenAiExtractionService(
                 return ExtractionOutcome.Failed(model, sw, "模型返回的 JSON 反序列化为 null");
             }
 
-            var inTok = completion.Value.Usage?.InputTokenCount ?? 0;
-            var outTok = completion.Value.Usage?.OutputTokenCount ?? 0;
+            var usage = completion.Value.Usage;
+            var inTok = usage?.InputTokenCount ?? 0;
+            var outTok = usage?.OutputTokenCount ?? 0;
+            var cachedTok = usage?.InputTokenDetails?.CachedTokenCount ?? 0;
 
             return new ExtractionOutcome(
                 Payload: payload,
@@ -103,7 +105,7 @@ public sealed class OpenAiExtractionService(
                 Model: model,
                 InputTokens: inTok,
                 OutputTokens: outTok,
-                CostUsd: EstimateCost(model, inTok, outTok),
+                CostUsd: EstimateCost(model, inTok, cachedTok, outTok),
                 LatencyMs: (int)sw.ElapsedMilliseconds,
                 UsedVision: input.UsedVision,
                 Error: null);
@@ -154,14 +156,22 @@ public sealed class OpenAiExtractionService(
     /// 一个错的成本数字比没有数字更糟 —— 它会被当真，然后基于它做容量决策。
     /// </para>
     /// </summary>
-    private decimal? EstimateCost(string model, int inputTokens, int outputTokens)
+    private decimal? EstimateCost(string model, int inputTokens, int cachedTokens, int outputTokens)
     {
         if (!_options.Pricing.TryGetValue(model, out var price))
         {
             return null;
         }
 
-        return (inputTokens * price.InputPerMillion / 1_000_000m)
+        // 缓存命中的 input 单独计价（通常是普通 input 的十分之一）。
+        // 本系统的 prompt 有一大段稳定前缀会被命中，按普通单价算会系统性高估成本。
+        var cachedRate = price.CachedInputPerMillion > 0m
+            ? price.CachedInputPerMillion
+            : price.InputPerMillion;
+        var freshTokens = Math.Max(0, inputTokens - cachedTokens);
+
+        return (freshTokens * price.InputPerMillion / 1_000_000m)
+             + (cachedTokens * cachedRate / 1_000_000m)
              + (outputTokens * price.OutputPerMillion / 1_000_000m);
     }
 }

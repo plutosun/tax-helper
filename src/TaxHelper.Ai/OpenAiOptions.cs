@@ -52,5 +52,17 @@ public sealed class OpenAiOptions
 public sealed class ModelPricing
 {
     public decimal InputPerMillion { get; set; }
+
+    /// <summary>
+    /// 缓存命中的 input 单价，通常是普通 input 的十分之一。
+    /// <para>
+    /// 单独计价而不是并入 <see cref="InputPerMillion"/>：本系统的 prompt 有一大段
+    /// 稳定前缀（公司画像 + 抽取规则 + 类目列表），会被自动缓存命中。
+    /// 若按普通单价算，成本会被系统性高估。
+    /// </para>
+    /// <para>为 0 时按 <see cref="InputPerMillion"/> 计。</para>
+    /// </summary>
+    public decimal CachedInputPerMillion { get; set; }
+
     public decimal OutputPerMillion { get; set; }
 }

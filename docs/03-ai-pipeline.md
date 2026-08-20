@@ -191,7 +191,11 @@ prompt 明确要求：**与其猜，不如把问题写进 `questions_for_user` �
 ### 7.1 单价表配置在 `appsettings.json`
 
 ```json
-"OpenAI": { "Pricing": { "<model-id>": { "InputPerMillion": 0, "OutputPerMillion": 0 } } }
+"OpenAI": {
+  "Pricing": {
+    "gpt-5.6-luna": { "InputPerMillion": 0.20, "CachedInputPerMillion": 0.02, "OutputPerMillion": 1.20 }
+  }
+}
 ```
 
 ### 7.2 表里没有就留空，不猜
@@ -200,9 +204,25 @@ prompt 明确要求：**与其猜，不如把问题写进 `questions_for_user` �
 
 **一个错的成本数字比没有数字更糟——它会被当真，然后基于它做容量决策。**
 
-> **待补**：`gpt-5.6-luna` 的实际单价尚未确认（`/v1/models` 不返回定价）。需要从 OpenAI 定价页取值填进配置。在此之前 `CostUsd` 全部为空，CLI 会明确说"成本未知"而不是显示 $0.00。
+### 7.3 缓存命中单独计价
 
-### 7.3 `UsedVision` 字段的实际用途
+`ModelPricing.CachedInputPerMillion` 与 `InputPerMillion` 分开配置（Luna 是 $0.02 vs $0.20，差 10 倍）。
+
+**理由**：本系统的 prompt 有一大段稳定前缀（公司画像 + 抽取规则 + 类目列表），会被自动缓存命中。实测约 1100/3255 个 input token 命中缓存。若按普通单价算，成本会被系统性高估。
+
+### 7.4 实测每张成本
+
+| Model | 每张 | 每 1000 张 |
+|---|---|---|
+| `gpt-5.6-luna` | $0.00132 | $1.32 |
+| `gpt-5.4` | $0.00921 | $9.21 |
+| `gpt-5.6-terra` | $0.01224 | $12.24 |
+
+按每年几百张票，Luna 的年成本约 **$0.40**。见 [04-adr.md](04-adr.md) ADR-019。
+
+`bakeoff` 的汇总同时给「每张」和「每 1000 张」两个刻度：前者判断单次调用贵不贵，后者判断年度支出量级 —— 后者才能让人确认"成本不是变量"，而不是靠猜。
+
+### 7.5 `UsedVision` 字段的实际用途
 
 它让你能**验证双路策略真的生效**。文字型 PDF 应当 `UsedVision = false`；如果某天它被悄悄降级到 vision（比如 PdfPig 升级后行为变化），成本会翻十倍而功能表面上毫无变化。有这个字段才能发现。
 

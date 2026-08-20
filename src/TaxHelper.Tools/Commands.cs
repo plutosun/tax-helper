@@ -162,7 +162,8 @@ internal static class BakeoffCommand
         Console.WriteLine($"票据   {files.Length} 个\n");
 
         var service = Shared.NewService(options);
-        decimal totalCost = 0m;
+        var byModel = models.ToDictionary(
+            m => m, _ => (Cost: 0m, Ms: 0L, Ok: 0, Fail: 0), StringComparer.Ordinal);
 
         foreach (var file in files)
         {
@@ -179,17 +180,51 @@ internal static class BakeoffCommand
             {
                 var o = await service.ExtractAsync(input, prompt, model);
                 Printer.PrintRow(model, o);
-                totalCost += o.CostUsd ?? 0m;
+
+                var acc = byModel[model];
+                byModel[model] = (acc.Cost + (o.CostUsd ?? 0m), acc.Ms + o.LatencyMs,
+                    acc.Ok + (o.Succeeded ? 1 : 0), acc.Fail + (o.Succeeded ? 0 : 1));
             }
 
             Console.WriteLine();
         }
 
-        Console.WriteLine(totalCost > 0m
-            ? $"本次总成本 ${totalCost:F4}"
-            : "本次成本未知 —— appsettings 的 OpenAI:Pricing 里没有这些 model 的单价。"
-              + "不猜一个数，因为错的成本数字会被当真。");
+        PrintSummary(byModel, files.Length);
         return 0;
+    }
+
+    /// <summary>
+    /// 按 model 汇总。bakeoff 的意义在于横向比 —— 只给一个总数没有比较价值。
+    /// <para>
+    /// 「每张」和「每 1000 张」两个刻度都给：前者用来判断单次调用贵不贵，
+    /// 后者用来判断年度支出量级（几百张票的规模下，成本往往根本不是变量，
+    /// 而看到这个数字才能确认这一点，而不是靠猜）。
+    /// </para>
+    /// </summary>
+    private static void PrintSummary(
+        Dictionary<string, (decimal Cost, long Ms, int Ok, int Fail)> byModel, int fileCount)
+    {
+        Console.WriteLine(new string('=', 112));
+        Console.WriteLine($"{"model",-18} {"成功/失败",-11} {"总成本",10} {"每张",11} "
+            + $"{"每1000张",12} {"平均延迟",10}");
+        Console.WriteLine(new string('-', 112));
+
+        foreach (var (model, a) in byModel.OrderBy(kv => kv.Value.Cost))
+        {
+            var per = fileCount > 0 ? a.Cost / fileCount : 0m;
+            Console.WriteLine($"{model,-18} {$"{a.Ok}/{a.Fail}",-11} "
+                + $"{(a.Cost > 0m ? $"${a.Cost:F5}" : "—"),10} "
+                + $"{(per > 0m ? $"${per:F5}" : "—"),11} "
+                + $"{(per > 0m ? $"${per * 1000:F2}" : "—"),12} "
+                + $"{(fileCount > 0 ? a.Ms / fileCount : 0),8}ms");
+        }
+
+        if (byModel.Values.All(a => a.Cost == 0m))
+        {
+            Console.WriteLine();
+            Console.WriteLine("成本未知 —— appsettings 的 OpenAI:Pricing 里没有这些 model 的单价。"
+                + "不猜一个数，因为错的成本数字会被当真。");
+        }
     }
 }
 
@@ -198,8 +233,8 @@ internal static class Printer
     internal static void PrintHeader()
     {
         Console.WriteLine($"{"model",-18} {"日期",-11} {"总额",10} {"GST",9} "
-            + $"{"行",3} {"类目",-12} {"置信",5} {"ms",6} {"in/out",-12}");
-        Console.WriteLine(new string('-', 100));
+            + $"{"行",3} {"类目",-12} {"置信",5} {"ms",6} {"in/out",-11} {"成本",9}");
+        Console.WriteLine(new string('-', 112));
     }
 
     internal static void PrintRow(string model, ExtractionOutcome o)
@@ -214,7 +249,8 @@ internal static class Printer
         Console.WriteLine(
             $"{model,-18} {p.TxDate ?? "—",-11} {Money(p.GrossAmount),10} {Money(p.GstAmount),9} "
             + $"{p.LineItems.Count,3} {Trim(p.CategoryName, 12),-12} {p.Confidence,5:0.00} "
-            + $"{o.LatencyMs,6} {o.InputTokens}/{o.OutputTokens}");
+            + $"{o.LatencyMs,6} {o.InputTokens}/{o.OutputTokens,-6} "
+            + $"{(o.CostUsd is { } c ? $"${c:F5}" : "—"),9}");
 
         // 模型自己提出的疑问要显示出来 —— 这是它在说"我不确定"，
         // 比一个默默填错的值有价值得多。
