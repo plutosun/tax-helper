@@ -19,6 +19,7 @@
     <ProjectReference Include="..\TaxHelper.Validation\TaxHelper.Validation.csproj" />
     <ProjectReference Include="..\TaxHelper.Ai\TaxHelper.Ai.csproj" />
     <ProjectReference Include="..\TaxHelper.Export\TaxHelper.Export.csproj" />
+    <ProjectReference Include="..\TaxHelper.Pipeline\TaxHelper.Pipeline.csproj" />
   </ItemGroup>
 
 </Project>

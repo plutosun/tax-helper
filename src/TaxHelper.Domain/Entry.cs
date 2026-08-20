@@ -51,8 +51,24 @@ public class Entry
     /// </summary>
     public string? Purpose { get; set; }
 
-    /// <summary>含税总额（AUD）。</summary>
+    /// <summary>
+    /// 含税总额，币种见 <see cref="Currency"/>。
+    /// </summary>
     public decimal GrossAmount { get; set; }
+
+    /// <summary>
+    /// 金额的币种（ISO 代码），默认 <c>AUD</c>。
+    /// <para>
+    /// <b>为什么必须有这个字段</b>：实测遇到过一张 ARZOPA 的显示器发票，金额是
+    /// <c>983.59 CNY</c>。没有币种字段的话，它会被当作 983.59 澳元记账 ——
+    /// 按汇率算是两倍多的虚增抵扣额，而且<b>不会有任何报错</b>。
+    /// </para>
+    /// <para>
+    /// 非 AUD 的条目由 BR-11 标记为需人工换算。系统<b>不自动取汇率</b>：
+    /// 汇率的选取（交易日汇率 / ATO 年度平均汇率）本身有税务含义，是会计师的判断。
+    /// </para>
+    /// </summary>
+    public string Currency { get; set; } = "AUD";
 
     /// <summary>
     /// GST 额。

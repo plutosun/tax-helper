@@ -16,8 +16,7 @@
   <ItemGroup>
     <!-- 链接 Api 的 appsettings 而不是复制一份：配置只有一个真相源。
          复制会导致改了一处忘了另一处，而两边的 Model / 阈值不一致极难发现。 -->
-    <Content Include="..\TaxHelper.Api\appsettings.json" Link="appsettings.json"
-             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\TaxHelper.Api\appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -26,6 +25,7 @@
     <ProjectReference Include="..\TaxHelper.Storage\TaxHelper.Storage.csproj" />
     <ProjectReference Include="..\TaxHelper.Validation\TaxHelper.Validation.csproj" />
     <ProjectReference Include="..\TaxHelper.Ai\TaxHelper.Ai.csproj" />
+    <ProjectReference Include="..\TaxHelper.Pipeline\TaxHelper.Pipeline.csproj" />
   </ItemGroup>
 
 </Project>

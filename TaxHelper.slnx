@@ -5,6 +5,7 @@
     <Project Path="src/TaxHelper.Data/TaxHelper.Data.csproj" />
     <Project Path="src/TaxHelper.Domain/TaxHelper.Domain.csproj" />
     <Project Path="src/TaxHelper.Export/TaxHelper.Export.csproj" />
+    <Project Path="src/TaxHelper.Pipeline/TaxHelper.Pipeline.csproj" />
     <Project Path="src/TaxHelper.Storage/TaxHelper.Storage.csproj" />
     <Project Path="src/TaxHelper.Tools/TaxHelper.Tools.csproj" />
     <Project Path="src/TaxHelper.Validation/TaxHelper.Validation.csproj" />

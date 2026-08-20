@@ -206,3 +206,84 @@ luna 比 terra 便宜 9.3 倍、比 5.4 便宜 7 倍，**准确率完全相同**
 `{{USER_NOTE}}` 移到 prompt 末尾可让缓存前缀从 ~1100 扩到 ~2700 token，
 每张省约 $0.00027 —— 按 300 张/年是 **$0.08/年**。不值得，且会打乱
 prompt 现在对人友好的结构。票据量涨到每年上万张再评估。
+
+## Step 5 — 处理队列 + 商家记忆 · 2026-08-20
+
+**新增项目 `TaxHelper.Pipeline`**（偏离原计划的结构决定）
+理由：`DocumentPipeline` 要同时被 Api（上传/watcher）和 Tools（Step 9 历史扫描）调用，
+而两者不能互相引用。放任一边都会导致复制，而复制必然漂移。
+
+**代码**
+- `IIngestQueue` / `ChannelIngestQueue` —— Azure 迁移第二个替换点。
+  消息只带 `DocumentId` + `UserNote`，**不带文件内容** —— Storage Queue
+  单条上限 64KB，一张手机照片 150KB 直接放进去就超了
+- `DocumentIntake` —— 存文件 + 建 Document + 入队。三个入口共用一份，
+  因为 BR-08 去重必须在所有入口一致
+- `DocumentPipeline` —— 完整流程，含**幂等保护**（检查 DocumentId 是否已有
+  关联 EntryDocument）。Storage Queue 是 at-least-once，本地 Channel 不会暴露
+  这个问题，是那种"迁移当天才炸、症状是账本莫名多出重复条目"的坑
+- `EntryMapper` —— 纯函数，Exclude 三层机制的第一二层在此落地
+- `MerchantRuleMatcher` —— ABN 精确匹配优先于名称包含匹配；名称匹配选模式最长的
+- `ProcessingWorker` —— 串行 BackgroundService，循环内 try/catch
+  （一份崩掉不能让 worker 退出，否则后面全卡死而现象是"上传后什么都没发生"）
+- API 端点：`POST /api/entries/quick`、`GET /api/entries`；`/health` 加队列深度
+
+**验收通过：类目默认值分流（配置驱动，非 AI 判税法）**
+
+| 票据 | 类目 | 类目默认 | 结果 |
+|---|---|---|---|
+| `罚款/fine.jpg` | 罚款 | Exclude | `Exclude` + 原因「罚款类」，自动 |
+| `加油/2024-08-02.jpg` | 车辆 | AskMe | `Include` + `needs_info` |
+| `其他/ext-screen.pdf` | 硬件设备 | Include | `Include` |
+
+BR-08 去重实测：4 次上传 → 3 个条目。
+
+---
+
+### 实测抓出的三个问题
+
+**1. BR-01 在停车罚单上误报（真实 bug，已修）**
+
+Revenue NSW 罚单 $235.00 / GST $0 被告警「GST 应约为 $21.36」。
+**罚款不构成 taxable supply，本来就没有 GST，模型返回 0 是对的。**
+
+错在把 `IsGstFree == false` 当成「确认含 GST」的正面证据 —— 那只是模型没去
+区分时的默认值。这和 ADR-009 里被推翻的原始规则是**同一类错误：默认假定应税**，
+会命中所有罚款、政府规费和 GST-free 商品。
+
+修法：全票 GST 为零时降级为 Info 并说明两种可能。信号保留，不当成问题 ——
+一个天天误报的检查，用户很快学会无视它，于是它真正该报警时也被忽略了。
+
+**2. 管线信任客户端声明的 MIME 类型（真实 bug，已修）**
+
+一个 PDF 被声明成 `image/jpeg` → 走图片分支 → 解码失败 → 兜底"原样交给模型"
+把 PDF 字节当 JPEG 发出去 → HTTP 400 + 一条失败条目。
+
+新增 `ContentTypeSniffer`：从魔术字节判断真实类型（PDF/JPEG/PNG/GIF/WebP/
+HEIC/zip）。**声明是提示，字节是真相。** 代价是读 16 个字节。
+含 HEIC 识别 —— iPhone 默认存 HEIC 且视觉模型不接受，必须在发请求**之前**知道。
+
+实测：同一个 PDF 现在 `mime_type = application/pdf`、`used_vision = false`，
+走文本路成功。
+
+**3. `Entry` 没有币种字段（真实税务错误，已修 → BR-11）**
+
+真实票据 `20260512-ext-screen.pdf`（ARZOPA 显示器）票面是 **983.59 CNY**。
+没有币种字段的话它会被记成 **983.59 澳元** —— 按汇率算是两倍多的虚增抵扣额，
+**没有任何报错**，在汇总表里完全看不出来。
+
+新增 `Entry.Currency`（默认 AUD）+ BR-11 告警。**系统不自动取汇率**：
+汇率选取（交易日 / ATO 年度平均 / 银行结算）本身有税务含义，属会计师判断。
+migration `AddEntryCurrency` 已应用。
+
+---
+
+**测试**：111 个（+4），全绿。BR-01 零 GST 与 BR-11 都用真实票据数据做回归。
+
+**一个测试方式的坑**（不是代码问题）：用 curl 从 Windows shell 传中文表单字段会
+被转成 GBK。判定方法是查 `octet_length/char_length` —— 正确的 UTF-8 中文是
+3 字节/字，GBK 是 2。用显式 UTF-8 的客户端（或浏览器）没问题。
+
+**文档**
+- `02-business-rules.md`：BR-01 二次修正、BR-11 新增（BR-01…BR-11 共 11 条）
+- `05-extension-seams.md` §2：`IIngestQueue` 迁移路径、幂等、无界队列与串行的理由

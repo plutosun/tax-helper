@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\TaxHelper.Storage\TaxHelper.Storage.csproj" />
     <ProjectReference Include="..\..\src\TaxHelper.Validation\TaxHelper.Validation.csproj" />
     <ProjectReference Include="..\..\src\TaxHelper.Ai\TaxHelper.Ai.csproj" />
+    <ProjectReference Include="..\..\src\TaxHelper.Pipeline\TaxHelper.Pipeline.csproj" />
   </ItemGroup>
 
 </Project>

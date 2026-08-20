@@ -43,6 +43,7 @@
          决策记录见 docs/04-adr.md ADR-013 -->
     <PackageVersion Include="SkiaSharp" Version="4.150.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.11" />
   </ItemGroup>
 
   <ItemGroup Label="导出 / 导入">
@@ -52,6 +53,7 @@
 
   <ItemGroup Label="CLI 工具">
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.11" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.11" />
   </ItemGroup>
 

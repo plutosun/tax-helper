@@ -67,15 +67,39 @@ HTTP 上传体不能 Seek。而内容寻址**必须先算完整个内容的哈�
 
 ---
 
-## 2. `Channel<T>` → Azure Storage Queue
+## 2. `IIngestQueue` → Azure Storage Queue
 
-**状态**：Step 5 落地本地实现
+**状态**：v1 已就位（`ChannelIngestQueue`）
 
-处理管线是 `Ingest → Channel<Job> → ProcessingWorker(BackgroundService)`。
+处理管线是 `DocumentIntake → IIngestQueue → ProcessingWorker → DocumentPipeline`。
 
-迁移路径：`Channel` 换成 Azure Storage Queue + Event Grid 订阅（blob 写入即触发）。**`DocumentPipeline` 内部逻辑一行不改**——它接收的是"一个待处理的 DocumentId"，不关心这个消息从哪来。
+### 2.1 消息里刻意只有 id
 
-需要注意的是**幂等**：Storage Queue 是 at-least-once 投递，同一消息可能被处理两次。这一点本地 `Channel` 不会暴露出来，所以从一开始就要保证 pipeline 可重复执行（`ExtractionResult` 是追加而非覆盖，天然满足；但 Step 5 写 `MerchantRule.HitCount++` 时要注意）。
+`IngestJob` 只带 `DocumentId` 和 `UserNote`，**不带文件内容**。内容在 `IFileStore` 里，凭 `StorageKey` 取。
+
+这样队列消息足够小，换成 Azure Storage Queue（单条消息 **64KB 上限**）时不会撞墙 —— 一张手机照片 150KB，直接放消息里就超了。
+
+### 2.2 幂等保护已经就位
+
+Storage Queue 是 **at-least-once** 投递，同一消息可能被处理两次。本地 `Channel` 不会暴露这个问题 —— 所以它是那种**迁移当天才炸、且症状是"账本里莫名多了重复条目"**的坑。
+
+`DocumentPipeline.ProcessAsync` 开头检查该 `DocumentId` 是否已有关联 `EntryDocument`，有就跳过。这同时保护了 `MerchantRule.HitCount++` 这个非幂等写入。
+
+### 2.3 无界队列是有意的
+
+有界队列在满时要么阻塞上传请求、要么丢任务，两者都不可接受 —— 票据是税务凭证。实际排队量的上限是"用户一次拖进来多少张"，内存里放几百个 Guid 不构成问题。
+
+⚠️ **进程重启会丢掉未处理的任务**。但文件和 `Document` 记录已经落库，所以**不丢数据** —— 重启后重新入队即可。这是选内存队列可接受的前提。
+
+### 2.4 串行处理是有意的
+
+`ProcessingWorker` 一次处理一份。并发调用 OpenAI 对几百张票的规模没有意义，而串行让日志可读、失败可定位、不会撞 rate limit。
+
+真需要并行时，正确做法是在 Azure 上**多开 worker 实例**，而不是在这个类里加并发 —— 那样还得自己处理 DbContext 隔离和 rate limit 退避。
+
+### 2.5 worker 不能因一份票据崩掉而退出
+
+`ExecuteAsync` 的循环内对每份票据做 try/catch。一份处理崩了让 worker 退出的后果是**后面排队的全部卡死**，而用户看到的现象是"上传后什么都没发生" —— 最难排查的那种故障。
 
 ---
 

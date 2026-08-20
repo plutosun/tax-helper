@@ -56,6 +56,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         e.Property(x => x.Description).HasMaxLength(1000).IsRequired();
         e.Property(x => x.Purpose).HasMaxLength(1000);
         e.Property(x => x.FinancialYear).HasMaxLength(9);
+        e.Property(x => x.Currency).HasMaxLength(3).IsRequired().HasDefaultValue("AUD");
         e.Property(x => x.ReviewedBy).HasMaxLength(100);
 
         e.Property(x => x.GrossAmount).HasPrecision(18, 2);

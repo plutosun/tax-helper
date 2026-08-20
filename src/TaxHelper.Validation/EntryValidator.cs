@@ -36,6 +36,7 @@ public sealed class EntryValidator(ValidationOptions options)
         CheckGst(entry, issues);                    // BR-01
         CheckTaxInvoiceEvidence(entry, issues);     // BR-04
         CheckNetAmount(entry, issues);              // BR-10
+        CheckCurrency(entry, issues);               // BR-11
 
         return [.. issues.OrderByDescending(i => i.Severity)];
     }
@@ -181,13 +182,37 @@ public sealed class EntryValidator(ValidationOptions options)
             return;
         }
 
-        // 全部 taxable，才可以做整票核对
         var expected = decimal.Round(entry.GrossAmount / 11m, 2, MidpointRounding.AwayFromZero);
+
+        // 整张票一分 GST 都没有时，**不能**断言它是应税供应。
+        //
+        // `IsGstFree == false` 不是"确认含 GST"的正面证据 —— 它是模型没去区分时的
+        // 默认值。把它当成正面证据会在罚款、政府规费、GST-free 商品上全部误报，
+        // 而一个天天误报的检查，用户很快就学会无视它。
+        //
+        // 这和 ADR-009 里被推翻的那条规则是同一类错误：默认假定应税。
+        //
+        // 但信号本身有价值，所以降级为 Info 并说明两种可能，而不是丢掉。
+        if (lineGstSum == 0m && entry.GstAmount == 0m)
+        {
+            if (entry.GrossAmount > 0m)
+            {
+                issues.Add(new ValidationIssue("BR-01", ValidationSeverity.Info,
+                    $"此票据未记录任何 GST。若商家已注册 GST 且属应税供应，"
+                    + $"GST 应约为 ${expected:N2}（总额 ÷ 11）。"
+                    + "罚款、政府规费、GST-free 商品本身无 GST，属正常。",
+                    nameof(Entry.GstAmount)));
+            }
+
+            return;
+        }
+
+        // 有正面证据表明这张票含 GST（明细或条目至少一处非零），才做整票核对
         var diff = Math.Abs(expected - entry.GstAmount);
         if (diff > tolerance)
         {
             issues.Add(new ValidationIssue("BR-01", ValidationSeverity.Warning,
-                $"全部明细均为含 GST 项，GST 应约为 ${expected:N2}（总额 ÷ 11），"
+                $"明细均为含 GST 项，GST 应约为 ${expected:N2}（总额 ÷ 11），"
                 + $"实际 ${entry.GstAmount:N2}，相差 ${diff:N2}。请核对票面。",
                 nameof(Entry.GstAmount)));
         }
@@ -229,6 +254,35 @@ public sealed class EntryValidator(ValidationOptions options)
                 + $"但{what}，GST 抵扣凭证可能不足，请会计师确认。",
                 nameof(Entry.MerchantAbn)));
         }
+    }
+
+    /// <summary>
+    /// BR-11：非 AUD 币种需人工换算。
+    /// <para>
+    /// <b>为什么这条规则值钱</b>：实测遇到过一张 ARZOPA 显示器发票，票面
+    /// <c>983.59 CNY</c>。没有这个检查，它会被当作 983.59 澳元进账本 ——
+    /// 按汇率算是两倍多的虚增抵扣额，而且<b>没有任何报错</b>。
+    /// 这类错误在汇总时完全看不出来，只有逐张翻原件才能发现。
+    /// </para>
+    /// <para>
+    /// <b>系统不自动取汇率。</b>汇率的选取（交易日汇率 / ATO 年度平均汇率 /
+    /// 银行实际结算汇率）本身有税务含义，属于会计师的判断，不是技术问题。
+    /// 系统只负责把"这笔不是澳元"这件事摆到人眼前。
+    /// </para>
+    /// </summary>
+    private static void CheckCurrency(Entry entry, List<ValidationIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(entry.Currency)
+            || string.Equals(entry.Currency, "AUD", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        issues.Add(new ValidationIssue("BR-11", ValidationSeverity.Warning,
+            $"票面币种是 {entry.Currency.ToUpperInvariant()} 而非 AUD，"
+            + $"当前金额 {entry.GrossAmount:N2} 尚未换算成澳元。"
+            + "请填入按适当汇率换算后的澳元金额（汇率选取请与会计师确认）。",
+            nameof(Entry.Currency)));
     }
 
     /// <summary>

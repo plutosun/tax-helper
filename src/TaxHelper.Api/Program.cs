@@ -2,6 +2,8 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using TaxHelper.Ai;
 using TaxHelper.Data;
+using TaxHelper.Domain;
+using TaxHelper.Pipeline;
 using TaxHelper.Storage;
 using TaxHelper.Validation;
 
@@ -47,6 +49,14 @@ builder.Services.AddSingleton<DocumentPreparer>();
 builder.Services.AddSingleton<IExtractionService, OpenAiExtractionService>();
 builder.Services.AddSingleton<EntryValidator>();
 builder.Services.AddSingleton<DuplicateProbe>();
+
+// ---- 处理管线 ----
+// IIngestQueue 是 Azure 迁移的第二个替换点（ADR-006）：
+// 换成 Storage Queue + Event Grid 后，DocumentPipeline 一行不改。
+builder.Services.AddSingleton<IIngestQueue, ChannelIngestQueue>();
+builder.Services.AddScoped<DocumentIntake>();
+builder.Services.AddScoped<DocumentPipeline>();
+builder.Services.AddHostedService<ProcessingWorker>();
 
 // 前端 dev server 跨域。手机访问时把局域网 IP 加进 appsettings 的 Cors:AllowedOrigins
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -106,7 +116,7 @@ if (!string.IsNullOrWhiteSpace(connectionString))
 
 var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
 
-app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
+app.MapGet("/health", async (AppDbContext db, IIngestQueue queue, CancellationToken ct) =>
 {
     var dbReachable = false;
     string? dbError = null;
@@ -138,6 +148,7 @@ app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
             categories = dbReachable ? await db.Categories.CountAsync(ct).ConfigureAwait(false) : (int?)null,
             entries = dbReachable ? await db.Entries.CountAsync(ct).ConfigureAwait(false) : (int?)null,
         },
+        queue = new { pending = queue.PendingCount },
         secretsConfigured = new
         {
             database = !string.IsNullOrWhiteSpace(connectionString),
@@ -147,5 +158,108 @@ app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
     });
 })
 .WithName("Health");
+
+// ---------------------------------------------------------------- 快速记账
+// 主入口（Step 6 会补前端）。0..n 个文件 + 一个 note。
+// note → Entry.Purpose：这是票面上查不到、AI 永远推不出来的信息。
+app.MapPost("/api/entries/quick", async (
+    HttpRequest request, DocumentIntake intake, CancellationToken ct) =>
+{
+    if (!request.HasFormContentType)
+    {
+        return Results.BadRequest(new { error = "需要 multipart/form-data" });
+    }
+
+    var form = await request.ReadFormAsync(ct).ConfigureAwait(false);
+    var note = form["note"].ToString();
+    var results = new List<object>();
+
+    foreach (var file in form.Files)
+    {
+        await using var stream = file.OpenReadStream();
+        var r = await intake.IngestAsync(
+            stream, file.FileName, file.ContentType ?? "application/octet-stream",
+            DocumentSourceKind.QuickEntry, note, ct).ConfigureAwait(false);
+
+        results.Add(new
+        {
+            fileName = file.FileName,
+            documentId = r.DocumentId,
+            isDuplicate = r.IsDuplicate,
+            enqueued = r.Enqueued,
+            message = r.Message,
+        });
+    }
+
+    if (form.Files.Count == 0 && string.IsNullOrWhiteSpace(note))
+    {
+        return Results.BadRequest(new { error = "至少要有一个文件或一句备注" });
+    }
+
+    return Results.Accepted(value: new
+    {
+        note,
+        files = results,
+        hint = "识别在后台进行，完成后条目会出现在待确认列表。",
+    });
+})
+.WithName("QuickEntry")
+.DisableAntiforgery();
+
+// ---------------------------------------------------------------- 待确认列表
+app.MapGet("/api/entries", async (
+    AppDbContext db, string? status, string? financialYear,
+    bool? needsInfo, CancellationToken ct) =>
+{
+    var q = db.Entries.AsNoTracking().AsQueryable();
+
+    if (Enum.TryParse<EntryStatus>(status, ignoreCase: true, out var parsed))
+    {
+        q = q.Where(e => e.Status == parsed);
+    }
+
+    if (!string.IsNullOrWhiteSpace(financialYear))
+    {
+        q = q.Where(e => e.FinancialYear == financialYear);
+    }
+
+    if (needsInfo is true)
+    {
+        q = q.Where(e => e.NeedsInfo);
+    }
+
+    var items = await q
+        .OrderByDescending(e => e.CreatedAt)
+        .Take(200)
+        .Select(e => new
+        {
+            e.Id,
+            e.Direction,
+            e.TxDate,
+            e.FinancialYear,
+            e.Merchant,
+            e.Description,
+            e.Purpose,
+            e.GrossAmount,
+            e.GstAmount,
+            e.NetAmount,
+            e.BusinessUsePercent,
+            category = e.Category == null ? null : e.Category.Name,
+            e.PaidBy,
+            e.TaxTreatment,
+            excludeReason = e.ExcludeReason == null ? null : e.ExcludeReason.Name,
+            e.Status,
+            e.AiConfidence,
+            e.NeedsInfo,
+            e.Notes,
+            documentCount = e.Documents.Count,
+            lineItemCount = e.LineItems.Count,
+        })
+        .ToListAsync(ct)
+        .ConfigureAwait(false);
+
+    return Results.Ok(items);
+})
+.WithName("ListEntries");
 
 await app.RunAsync().ConfigureAwait(false);

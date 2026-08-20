@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TaxHelper.Domain\TaxHelper.Domain.csproj" />
+    <ProjectReference Include="..\TaxHelper.Data\TaxHelper.Data.csproj" />
+    <ProjectReference Include="..\TaxHelper.Storage\TaxHelper.Storage.csproj" />
+    <ProjectReference Include="..\TaxHelper.Validation\TaxHelper.Validation.csproj" />
+    <ProjectReference Include="..\TaxHelper.Ai\TaxHelper.Ai.csproj" />
+  </ItemGroup>
+
+</Project>

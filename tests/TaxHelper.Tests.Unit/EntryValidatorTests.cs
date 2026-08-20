@@ -202,6 +202,56 @@ public sealed class EntryValidatorTests
         Assert.Null(Find(Run(e), "BR-01"));
     }
 
+    [Fact(DisplayName = "BR-01 零 GST 的票据不误报 —— 罚单没有 GST 是正常的（真实数据回归）")]
+    [Trait("Rule", "BR-01")]
+    public void ZeroGstReceipt_DoesNotWarn()
+    {
+        // 真实数据：罚款/parking-20260617/fine.jpg，Revenue NSW，$235.00，GST $0。
+        // 停车罚单不构成 taxable supply，本来就没有 GST。
+        //
+        // 早期版本把 IsGstFree == false 当成「确认含 GST」的正面证据，于是断言
+        // GST 应为 235/11 = $21.36 并告警。但那个 false 只是模型没去区分时的默认值。
+        // 这类误报会命中所有罚款、政府规费和 GST-free 商品 —— 而一个天天误报的
+        // 检查，用户很快就学会无视它。
+        var e = new Entry
+        {
+            TxDate = new DateOnly(2026, 6, 17),
+            Merchant = "Revenue NSW",
+            Description = "停车罚单",
+            Purpose = "违停罚款",
+            GrossAmount = 235.00m,
+            GstAmount = 0m,
+            NetAmount = 235.00m,
+            IsTaxInvoice = false,
+        };
+        e.LineItems.Add(new LineItem
+        { Description = "Parking penalty", LineTotal = 235.00m, GstAmount = 0m, IsGstFree = false });
+
+        var issue = Find(Run(e), "BR-01");
+
+        // 信号保留（可能确实漏抽了 GST），但不是 Warning
+        Assert.NotNull(issue);
+        Assert.Equal(ValidationSeverity.Info, issue.Severity);
+        Assert.Contains("罚款、政府规费", issue.Message, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "BR-01 有正面 GST 证据时仍然做整票核对（不要因为修误报而失去检查）")]
+    [Trait("Rule", "BR-01")]
+    public void NonZeroGstButWrong_StillWarns()
+    {
+        var e = Base();
+        e.GrossAmount = 110.00m;
+        e.GstAmount = 3.00m;      // 非零但明显不对（应为 10.00）
+        e.NetAmount = 107.00m;
+        e.LineItems.Add(new LineItem
+        { Description = "货品", LineTotal = 110.00m, GstAmount = 3.00m, IsGstFree = false });
+
+        var issue = Find(Run(e), "BR-01");
+
+        Assert.NotNull(issue);
+        Assert.Equal(ValidationSeverity.Warning, issue.Severity);
+    }
+
     // ---------------------------------------------------------------- BR-02
 
     [Fact(DisplayName = "BR-02 明细合计与总额一致（mycar 换胎发票：1188+0+0+89=1277）")]
@@ -388,6 +438,44 @@ public sealed class EntryValidatorTests
         e.NetAmount = 200.00m;   // 应为 227.82 − 20.71 = 207.11
 
         Assert.NotNull(Find(Run(e), "BR-10"));
+    }
+
+    // ---------------------------------------------------------------- BR-11
+
+    [Fact(DisplayName = "BR-11 非 AUD 币种 → 告警（真实数据：ARZOPA 显示器 983.59 CNY）")]
+    [Trait("Rule", "BR-11")]
+    public void ForeignCurrency_Warns()
+    {
+        // 真实票据 其他/20260512-ext-screen.pdf：ARZOPA Official Store，983.59 CNY。
+        // 没有这条检查，它会被当作 983.59 澳元入账 —— 按汇率算是两倍多的虚增
+        // 抵扣额，而且没有任何报错。这类错误在汇总时完全看不出来。
+        var e = Base();
+        e.Merchant = "ARZOPA Official Store";
+        e.Currency = "CNY";
+        e.GrossAmount = 983.59m;
+        e.GstAmount = 89.42m;
+        e.NetAmount = 894.17m;
+
+        var issue = Find(Run(e), "BR-11");
+
+        Assert.NotNull(issue);
+        Assert.Equal(ValidationSeverity.Warning, issue.Severity);
+        Assert.Contains("CNY", issue.Message, StringComparison.Ordinal);
+        // 系统不自己换算 —— 汇率选取有税务含义，属会计师判断
+        Assert.Contains("与会计师确认", issue.Message, StringComparison.Ordinal);
+    }
+
+    [Theory(DisplayName = "BR-11 AUD 与空币种不告警")]
+    [Trait("Rule", "BR-11")]
+    [InlineData("AUD")]
+    [InlineData("aud")]
+    [InlineData("")]
+    public void AudOrBlank_DoesNotWarn(string currency)
+    {
+        var e = Base();
+        e.Currency = currency;
+
+        Assert.Null(Find(Run(e), "BR-11"));
     }
 
     [Fact(DisplayName = "干净的真实条目零问题")]
