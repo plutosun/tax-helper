@@ -22,6 +22,7 @@ return command switch
     "bakeoff" => await BakeoffCommand.RunAsync(config, rest),
     "prompt" => await PromptCommand.RunAsync(config, rest),
     "export" => await ExportCommand.RunAsync(config, rest),
+    "import-legacy" => await ImportLegacyCommand.RunAsync(config, rest),
     _ => PrintUsage(),
 };
 
@@ -50,6 +51,10 @@ static int PrintUsage()
           export [--fy 2025-26] [--out exports]
               导出交给报税师的 Excel。**这是系统真正的交付物。**
               不给 --fy 就列出有哪些财年可导。
+
+          import-legacy --file <记账本.docx> [--commit]
+              导入旧的 Word 记账本。默认只解析不写库 —— 源数据很脏，
+              先看解析成什么样再决定。
 
         配置：appsettings.json（链接自 TaxHelper.Api）+ dotnet user-secrets
         """);

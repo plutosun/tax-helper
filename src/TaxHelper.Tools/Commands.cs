@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using TaxHelper.Ai;
 using TaxHelper.Export;
+using TaxHelper.Storage;
 
 namespace TaxHelper.Tools;
 
@@ -371,6 +372,82 @@ internal static class ExportCommand
         {
             Console.WriteLine("  ⚠ 外币未换算：" + string.Join("；",
                 summary.ForeignCurrency.Select(f => $"{f.Currency} x{f.EntryCount} {f.GrossAmount:N2}")));
+        }
+
+        return 0;
+    }
+}
+
+
+/// <summary>
+/// 导入旧的 <c>记账本.docx</c>。
+/// <para>
+/// 默认 <b>dry-run</b>：先看解析成什么样，再决定要不要真写库。
+/// 源数据脏到需要这一步 —— 直接写库然后发现解析错了，清理成本比多跑一次高得多。
+/// </para>
+/// </summary>
+internal static class ImportLegacyCommand
+{
+    internal static async Task<int> RunAsync(IConfiguration config, string[] args)
+    {
+        var path = Shared.Flag(args, "--file");
+        if (path is null)
+        {
+            Console.Error.WriteLine(
+                "用法：tax-helper import-legacy --file <记账本.docx> [--commit]");
+            Console.Error.WriteLine("      默认只解析不写库；加 --commit 才真正导入。");
+            return 1;
+        }
+
+        var commit = args.Contains("--commit", StringComparer.OrdinalIgnoreCase);
+
+        await using var db = Shared.OpenDb(config);
+        var store = new LocalFileStore(config["Storage:RootPath"] ?? "store");
+        var importer = new LegacyDocxImporter(db, store);
+
+        LegacyDocxImporter.ImportSummary summary;
+        try
+        {
+            summary = await importer.ImportAsync(path, dryRun: !commit);
+        }
+        catch (IOException ex)
+        {
+            // 真实踩过：Word 开着的时候文件被独占，会留下 ~$ 锁文件
+            Console.Error.WriteLine($"读不到文件：{ex.Message}");
+            Console.Error.WriteLine("如果 Word 正开着这个文件，先关掉再试。");
+            return 1;
+        }
+
+        Console.WriteLine($"{summary.SourceFile}   {(commit ? "已导入" : "试运行（未写库）")}");
+        Console.WriteLine();
+        Console.WriteLine($"{"日期",-12} {"金额",10}  描述");
+        Console.WriteLine(new string('-', 78));
+
+        foreach (var r in summary.Rows)
+        {
+            var date = r.Date?.ToString("yyyy-MM-dd") ?? "⚠ 无日期   ";
+            var amount = r.Amount?.ToString("N2") ?? "⚠ 无金额";
+            var desc = string.IsNullOrWhiteSpace(r.Description) ? "⚠ 无描述" : r.Description;
+            Console.WriteLine($"{date,-12} {amount,10}  {desc}");
+        }
+
+        Console.WriteLine(new string('-', 78));
+        Console.WriteLine($"{"合计",-12} {summary.TotalAmount,10:N2}");
+        Console.WriteLine();
+        Console.WriteLine($"行数 {summary.RowsFound}"
+            + $"（缺日期 {summary.RowsWithoutDate}"
+            + $" / 缺金额 {summary.RowsWithoutAmount}"
+            + $" / 缺描述 {summary.RowsWithoutDescription}）");
+        Console.WriteLine($"内嵌图 {summary.ImagesFound} 张"
+            + (commit ? $"，已提取 {summary.ImagesImported} 张" : "（试运行不提取）"));
+        Console.WriteLine();
+        Console.WriteLine("注意：旧记账本没有「商业用途」列，导入的每一条都缺这个字段。");
+        Console.WriteLine("      它是报税师会问的第一个问题，票面上也查不到 —— 只能你自己补。");
+
+        if (!commit)
+        {
+            Console.WriteLine();
+            Console.WriteLine("以上是试运行。确认无误后加 --commit 真正导入。");
         }
 
         return 0;
