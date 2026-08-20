@@ -121,8 +121,9 @@ public sealed class FinancialYearReport(AppDbContext db)
                 g.Count(),
                 g.Sum(e => e.GrossAmount),
                 g.Sum(e => e.GstAmount),
-                g.Sum(e => e.NetAmount * e.BusinessUsePercent / 100m),
-                g.Sum(e => e.GstAmount * e.BusinessUsePercent / 100m)))
+                // 逐行舍入到分再求和 —— 见 Money.ToCents 的说明
+                g.Sum(e => Money.ToCents(e.NetAmount * e.BusinessUsePercent / 100m)),
+                g.Sum(e => Money.ToCents(e.GstAmount * e.BusinessUsePercent / 100m))))
             .OrderByDescending(c => c.DeductibleAmount)
             .ToList();
 
@@ -149,17 +150,17 @@ public sealed class FinancialYearReport(AppDbContext db)
 
             ExpenseDeductible: included
                 .Where(e => e.Direction == EntryDirection.Expense)
-                .Sum(e => e.NetAmount * e.BusinessUsePercent / 100m),
+                .Sum(e => Money.ToCents(e.NetAmount * e.BusinessUsePercent / 100m)),
             IncomeNet: included
                 .Where(e => e.Direction == EntryDirection.Income)
                 .Sum(e => e.NetAmount),
 
             GstCollected: included
                 .Where(e => e.Direction == EntryDirection.Income)
-                .Sum(e => e.GstAmount * e.BusinessUsePercent / 100m),
+                .Sum(e => Money.ToCents(e.GstAmount * e.BusinessUsePercent / 100m)),
             GstCreditable: included
                 .Where(e => e.Direction == EntryDirection.Expense)
-                .Sum(e => e.GstAmount * e.BusinessUsePercent / 100m),
+                .Sum(e => Money.ToCents(e.GstAmount * e.BusinessUsePercent / 100m)),
 
             ExcludedCount: excluded.Count,
             ExcludedGross: excluded.Sum(e => e.GrossAmount),

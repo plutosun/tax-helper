@@ -21,6 +21,7 @@ return command switch
     "extract" => await ExtractCommand.RunAsync(config, rest),
     "bakeoff" => await BakeoffCommand.RunAsync(config, rest),
     "prompt" => await PromptCommand.RunAsync(config, rest),
+    "export" => await ExportCommand.RunAsync(config, rest),
     _ => PrintUsage(),
 };
 
@@ -45,6 +46,10 @@ static int PrintUsage()
               同一批票据横向比对多个 model。默认比对配置里的 model。
               换 model 或改 prompt 后跑这个，看结果有没有变差 ——
               没有这一步，调 prompt 就是闭眼开车。
+
+          export [--fy 2025-26] [--out exports]
+              导出交给报税师的 Excel。**这是系统真正的交付物。**
+              不给 --fy 就列出有哪些财年可导。
 
         配置：appsettings.json（链接自 TaxHelper.Api）+ dotnet user-secrets
         """);

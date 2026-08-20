@@ -150,13 +150,23 @@ public class Entry
     public ICollection<EntryDocument> Documents { get; } = [];
 
     /// <summary>
-    /// 计入报税的可抵扣金额（不含 GST 部分按商用比例折算）。
-    /// 计算属性，不持久化——避免与源字段漂移。
+    /// 计入报税的可抵扣金额（不含 GST 部分按商用比例折算），<b>已舍入到分</b>。
+    /// <para>计算属性，不持久化——避免与源字段漂移。</para>
+    /// <para>
+    /// <b>为什么必须在这里就舍入</b>：这个值会进交给报税师的 Excel。
+    /// 不舍入的话单元格<b>显示</b> 696.55 而底层是 696.546 —— 报税师自己 SUM
+    /// 或复制数值时拿到的是几分之一分钱，且合计可能与逐行显示值相加差一分。
+    /// 显示舍入 ≠ 数值舍入，对交出去的财务文档这个区别是实质的。
+    /// </para>
     /// </summary>
     public decimal DeductibleAmount =>
-        TaxTreatment == TaxTreatment.Exclude ? 0m : NetAmount * BusinessUsePercent / 100m;
+        TaxTreatment == TaxTreatment.Exclude
+            ? 0m
+            : Money.ToCents(NetAmount * BusinessUsePercent / 100m);
 
-    /// <summary>可申报的 GST 额（按商用比例折算）。</summary>
+    /// <summary>可申报的 GST 额（按商用比例折算），<b>已舍入到分</b>。</summary>
     public decimal ClaimableGst =>
-        TaxTreatment == TaxTreatment.Exclude ? 0m : GstAmount * BusinessUsePercent / 100m;
+        TaxTreatment == TaxTreatment.Exclude
+            ? 0m
+            : Money.ToCents(GstAmount * BusinessUsePercent / 100m);
 }

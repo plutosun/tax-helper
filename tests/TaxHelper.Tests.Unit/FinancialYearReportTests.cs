@@ -209,5 +209,45 @@ public sealed class FinancialYearReportTests : IDisposable
         Assert.Equal(["2026-27", "2025-26", "2024-25"], years);
     }
 
+    [Fact(DisplayName = "所有金额舍入到分 —— 交出去的财务文档里不能有几分之一分钱")]
+    public async Task AllAmounts_AreRoundedToCents()
+    {
+        // mycar：1160.91 × 0.6 = 696.546 —— 不舍入的话单元格显示 696.55 而底层是
+        // 696.546。报税师自己 SUM 或复制数值时拿到的是非法的分币金额，
+        // 且合计可能与逐行显示值相加差一分。显示舍入 ≠ 数值舍入。
+        Add(EntryDirection.Expense, "2026-06-19", "mycar", 1277m, 116.09m, _catVehicle, businessUse: 60m);
+        Add(EntryDirection.Expense, "2026-03-28", "Amazon", 227.82m, 20.70m, _catEquipment, businessUse: 33m);
+
+        var s = await _report.SummariseAsync("2025-26");
+
+        static void AssertCents(decimal v, string what) =>
+            Assert.True(decimal.Round(v, 2) == v, $"{what} = {v}，不是合法的分币金额");
+
+        AssertCents(s.ExpenseDeductible, nameof(s.ExpenseDeductible));
+        AssertCents(s.GstCreditable, nameof(s.GstCreditable));
+        AssertCents(s.GstCollected, nameof(s.GstCollected));
+        AssertCents(s.GstNet, nameof(s.GstNet));
+
+        foreach (var c in s.ByCategory)
+        {
+            AssertCents(c.DeductibleAmount, $"{c.Category}.DeductibleAmount");
+            AssertCents(c.ClaimableGst, $"{c.Category}.ClaimableGst");
+        }
+    }
+
+    [Fact(DisplayName = "逐行舍入后求和：合计恰好等于各行相加（报税师能逐行核对）")]
+    public async Task Totals_EqualSumOfRoundedRows()
+    {
+        // 求和后舍入会出现「逐行加起来不等于合计」，那会让人怀疑整张表。
+        Add(EntryDirection.Expense, "2026-06-19", "mycar", 1277m, 116.09m, _catVehicle, businessUse: 60m);
+        Add(EntryDirection.Expense, "2026-03-28", "Amazon", 227.82m, 20.70m, _catEquipment, businessUse: 33m);
+        Add(EntryDirection.Expense, "2026-04-01", "GoDaddy", 33m, 3m, _catEquipment, businessUse: 77m);
+
+        var s = await _report.SummariseAsync("2025-26");
+
+        Assert.Equal(s.ByCategory.Sum(c => c.DeductibleAmount), s.ExpenseDeductible);
+        Assert.Equal(s.ByCategory.Sum(c => c.ClaimableGst), s.GstCreditable);
+    }
+
     public void Dispose() => _db.Dispose();
 }

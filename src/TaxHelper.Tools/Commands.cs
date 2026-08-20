@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using TaxHelper.Ai;
+using TaxHelper.Export;
 
 namespace TaxHelper.Tools;
 
@@ -314,4 +315,64 @@ internal static class Printer
 
     private static string Trim(string? s, int max) =>
         s is null ? "" : s.Length <= max ? s : s[..(max - 1)] + "…";
+}
+
+
+/// <summary>
+/// 导出交给报税师的 Excel。<b>这是系统真正的交付物。</b>
+/// </summary>
+internal static class ExportCommand
+{
+    internal static async Task<int> RunAsync(IConfiguration config, string[] args)
+    {
+        await using var db = Shared.OpenDb(config);
+        var report = new FinancialYearReport(db);
+
+        var fy = Shared.Flag(args, "--fy");
+        var outDir = Shared.Flag(args, "--out") ?? "exports";
+
+        if (fy is null)
+        {
+            // 不给财年就列出有哪些，而不是报错 —— 用户往往不记得标签怎么写
+            Console.WriteLine("可导出的财年：");
+            Console.WriteLine();
+            foreach (var b in await report.ListYearsAsync())
+            {
+                var mark = b.IsUnassigned ? "   <-- 缺日期，需先补" : "";
+                Console.WriteLine($"  {b.FinancialYear,-16} 条目 {b.EntryCount,3}"
+                    + $"  待确认 {b.PendingCount,3}  含税合计 {b.GrossSum,12:N2}{mark}");
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("用法：tax-helper export --fy 2025-26 [--out exports]");
+            return 1;
+        }
+
+        Directory.CreateDirectory(outDir);
+
+        var workbook = new LedgerWorkbook(db, report);
+        using var wb = await workbook.BuildAsync(fy);
+
+        var safe = new string([.. fy.Where(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-')]);
+        var path = Path.Combine(outDir,
+            $"ES-Software-记账-{(safe.Length > 0 ? safe : "未归属")}.xlsx");
+        wb.SaveAs(path);
+
+        var summary = await report.SummariseAsync(fy);
+        Console.WriteLine($"已导出 {Path.GetFullPath(path)}");
+        Console.WriteLine($"  财年 {fy}   已确认 {summary.EntryCount} 条");
+        Console.WriteLine($"  支出可抵扣额 {summary.ExpenseDeductible:N2}"
+            + $"   收入不含税 {summary.IncomeNet:N2}");
+        Console.WriteLine($"  GST  1A {summary.GstCollected:N2}"
+            + $"  1B {summary.GstCreditable:N2}  净额 {summary.GstNet:N2}");
+        Console.WriteLine($"  已排除 {summary.ExcludedCount} 条  {summary.ExcludedGross:N2}");
+
+        if (summary.ForeignCurrency.Count > 0)
+        {
+            Console.WriteLine("  ⚠ 外币未换算：" + string.Join("；",
+                summary.ForeignCurrency.Select(f => $"{f.Currency} x{f.EntryCount} {f.GrossAmount:N2}")));
+        }
+
+        return 0;
+    }
 }

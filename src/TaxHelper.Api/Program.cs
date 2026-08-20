@@ -58,6 +58,7 @@ builder.Services.AddSingleton<IIngestQueue, ChannelIngestQueue>();
 builder.Services.AddScoped<DocumentIntake>();
 builder.Services.AddScoped<DocumentPipeline>();
 builder.Services.AddScoped<FinancialYearReport>();
+builder.Services.AddScoped<LedgerWorkbook>();
 builder.Services.AddHostedService<ProcessingWorker>();
 
 // 前端 dev server 跨域。手机访问时把局域网 IP 加进 appsettings 的 Cors:AllowedOrigins
@@ -280,5 +281,21 @@ app.MapGet("/api/reports/financial-years/{fy}", async (
         .SummariseAsync(fy, confirmedOnly ?? true, ct)
         .ConfigureAwait(false)))
 .WithName("FinancialYearSummary");
+
+// 下载财年 Excel。财年末交给报税师的那一份。
+app.MapGet("/api/reports/financial-years/{fy}/export", async (
+    string fy, LedgerWorkbook workbook, CancellationToken ct) =>
+{
+    using var wb = await workbook.BuildAsync(fy, ct).ConfigureAwait(false);
+    var ms = new MemoryStream();
+    wb.SaveAs(ms);
+    ms.Position = 0;
+
+    var safe = new string([.. fy.Where(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-')]);
+    return Results.File(ms,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        $"ES-Software-记账-{(safe.Length > 0 ? safe : "未归属")}.xlsx");
+})
+.WithName("ExportFinancialYear");
 
 await app.RunAsync().ConfigureAwait(false);
