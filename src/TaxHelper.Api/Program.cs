@@ -1,6 +1,9 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using TaxHelper.Ai;
 using TaxHelper.Data;
+using TaxHelper.Storage;
+using TaxHelper.Validation;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +15,38 @@ builder.Services.AddDbContext<AppDbContext>(o => o
     // snake_case 命名：这个库会被手写 SQL 查询（核对 GST 汇总、排查归类问题），
     // Postgres 下 PascalCase 标识符每次都要加双引号，snake_case 不用。
     .UseSnakeCaseNamingConvention());
+
+// ---- 配置绑定 ----
+builder.Services.Configure<OpenAiOptions>(
+    builder.Configuration.GetSection(OpenAiOptions.SectionName));
+builder.Services.Configure<ValidationOptions>(
+    builder.Configuration.GetSection(ValidationOptions.SectionName));
+
+// OpenAiOptions 需要把 user-secrets 里的 ApiKey 合进来，
+// 所以不能直接用 IOptions —— 单独造一个带 key 的实例。
+builder.Services.AddSingleton(sp =>
+{
+    var o = new OpenAiOptions();
+    builder.Configuration.GetSection(OpenAiOptions.SectionName).Bind(o);
+    o.ApiKey = builder.Configuration["OpenAI:ApiKey"] ?? string.Empty;
+    return o;
+});
+builder.Services.AddSingleton(sp =>
+{
+    var o = new ValidationOptions();
+    builder.Configuration.GetSection(ValidationOptions.SectionName).Bind(o);
+    return o;
+});
+
+// ---- 领域服务 ----
+// IFileStore 是 Azure 迁移唯一要换的注册点（ADR-006）：
+// 换成 BlobFileStore 后，调用方与数据库里的 StorageKey 都不用改。
+builder.Services.AddSingleton<IFileStore>(sp => new LocalFileStore(
+    builder.Configuration["Storage:RootPath"] ?? "store"));
+builder.Services.AddSingleton<DocumentPreparer>();
+builder.Services.AddSingleton<IExtractionService, OpenAiExtractionService>();
+builder.Services.AddSingleton<EntryValidator>();
+builder.Services.AddSingleton<DuplicateProbe>();
 
 // 前端 dev server 跨域。手机访问时把局域网 IP 加进 appsettings 的 Cors:AllowedOrigins
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];

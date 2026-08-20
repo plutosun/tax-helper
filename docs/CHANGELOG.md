@@ -122,3 +122,52 @@
 
 **文档**
 - `docs/02-business-rules.md`（完整落地，BR-01 … BR-10 含理由/实现/测试）
+
+## Step 4 — OCR 管线 · 2026-08-20
+
+**代码**（`TaxHelper.Ai`）
+- `ExtractionSchema` —— strict json_schema，**锁死在代码**（ADR-007）。
+  prompt 是"怎么问"可频繁调优，schema 是"答案长什么样"必须稳定
+- `PromptRenderer` —— `{{CATEGORIES}}` / `{{COMPANY_PROFILE}}` / `{{TODAY}}` /
+  `{{USER_NOTE}}` 运行时注入，加类目不需要改 prompt 文本（ADR-008）
+  + `FindUnknownPlaceholders` 检出拼错的占位符（`{{CATEGORY}}` 少个 S 不会报错，
+  只会让字面量进 prompt 然后归类质量莫名下降）
+- `DocumentPreparer` —— 双路选择 + SkiaSharp 降采样 + PDFium 光栅化兜底
+- `OpenAiExtractionService` —— 单次调用（ADR-004），失败返回而不抛异常
+  （后台队列里一张票失败不该让整批停下）
+
+**CLI**（`TaxHelper.Tools`，可执行名 `tax-helper`）
+- `models` / `prompt` / `extract` / `bakeoff`
+- 全部从**数据库取 active 的 prompt** 并注入真实类目 —— 测的是生产那一份，
+  否则结论对生产没有参考价值
+- `appsettings.json` 是**链接** Api 的那一份而非复制：配置只有一个真相源
+
+**两个由单测抓出的健壮性 bug**（都会让后台队列因一份坏文件整批停下）
+- `SKBitmap.Decode` 对无法识别的字节**抛 `ArgumentNullException`**（Skia 内部
+  找不到 codec），不是返回 null —— 只判 null 完全不够，必须 try/catch。
+  HEIC 在缺 codec 的平台就会走到这里
+- `PDFtoImage` 对损坏/加密 PDF 抛 `PdfInvalidFormatException`，未捕获
+- 修法：两处都兜住；既抽不出文字又栅格化不了时标记 `IsUnreadable`，
+  **直接返回失败不调模型** —— 没内容可看，调用只是浪费 token 换回"我读不出来"
+
+**端到端验证**（真实票据，计划验收点 1–3 全部达成）
+
+| 票据 | 路径 | 结果 |
+|---|---|---|
+| `20260328-sandisk-amazon.pdf` | 文本 `UsedVision=false` | $227.82 / 硬件设备 / 4 行含 −9.85 折扣行，合计相符 |
+| `加油/2024-07-01.jpg` | vision | **2024-07-01**（澳式日期未误读）/ $64.14 / GST $5.83 / ABN 校验通过 / 车辆 |
+| `换车胎矫正20260619.jpg` | vision | **ABN 正确留空**（票面确无，无幻觉）/ $1,277.00 / GST $116.09 / 4 行合计 1277 |
+
+三张的 `purpose` 都从 `--note` 正确落入。
+
+**一个实证细节**：sandisk 那张票面 GST `$20.70` 而 `227.82÷11 = 20.71`，差 1 分。
+原因是票面 GST 由逐行四舍五入后相加。**这正是 BR-01 需要 $0.02 容差的实证** ——
+没有容差，每张多行发票都会误报。
+
+**DI**：`IFileStore` / `DocumentPreparer` / `IExtractionService` / `EntryValidator` /
+`DuplicateProbe` 注册完成。`IFileStore` 那一行是 Azure 迁移唯一要改的注册点。
+
+**测试**：105 个（+21），全绿
+
+**文档**
+- `docs/03-ai-pipeline.md`（完整落地，含所有参数的实测依据）

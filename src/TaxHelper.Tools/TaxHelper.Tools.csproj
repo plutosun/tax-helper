@@ -2,10 +2,22 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <AssemblyName>tax-helper</AssemblyName>
+    <!-- 与 Api 共用同一份 user-secrets：连接字符串和 API key 只录一次 -->
+    <UserSecretsId>taxhelper-api</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
     <PackageReference Include="DocumentFormat.OpenXml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 链接 Api 的 appsettings 而不是复制一份：配置只有一个真相源。
+         复制会导致改了一处忘了另一处，而两边的 Model / 阈值不一致极难发现。 -->
+    <Content Include="..\TaxHelper.Api\appsettings.json" Link="appsettings.json"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
