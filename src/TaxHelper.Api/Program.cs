@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TaxHelper.Ai;
 using TaxHelper.Data;
 using TaxHelper.Domain;
+using TaxHelper.Export;
 using TaxHelper.Pipeline;
 using TaxHelper.Storage;
 using TaxHelper.Validation;
@@ -56,6 +57,7 @@ builder.Services.AddSingleton<DuplicateProbe>();
 builder.Services.AddSingleton<IIngestQueue, ChannelIngestQueue>();
 builder.Services.AddScoped<DocumentIntake>();
 builder.Services.AddScoped<DocumentPipeline>();
+builder.Services.AddScoped<FinancialYearReport>();
 builder.Services.AddHostedService<ProcessingWorker>();
 
 // 前端 dev server 跨域。手机访问时把局域网 IP 加进 appsettings 的 Cors:AllowedOrigins
@@ -261,5 +263,22 @@ app.MapGet("/api/entries", async (
     return Results.Ok(items);
 })
 .WithName("ListEntries");
+
+// ---------------------------------------------------------------- 财年报表
+// 财年列表。未归属桶排最前 —— 它是待处理的异常，不该埋在末尾。
+app.MapGet("/api/reports/financial-years", async (
+    FinancialYearReport report, CancellationToken ct) =>
+    Results.Ok(await report.ListYearsAsync(ct).ConfigureAwait(false)))
+.WithName("ListFinancialYears");
+
+// 单财年汇总。confirmedOnly=true 是交会计师的口径（只含已确认）；
+// false 是自己看进度的口径（含待确认）。两个口径必须标清楚是哪个 ——
+// 把待确认算进「可报总额」会给出一个偏高且随时变动的数字。
+app.MapGet("/api/reports/financial-years/{fy}", async (
+    string fy, FinancialYearReport report, bool? confirmedOnly, CancellationToken ct) =>
+    Results.Ok(await report
+        .SummariseAsync(fy, confirmedOnly ?? true, ct)
+        .ConfigureAwait(false)))
+.WithName("FinancialYearSummary");
 
 await app.RunAsync().ConfigureAwait(false);

@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\TaxHelper.Domain\TaxHelper.Domain.csproj" />
+    <ProjectReference Include="..\TaxHelper.Data\TaxHelper.Data.csproj" />
   </ItemGroup>
 
 </Project>

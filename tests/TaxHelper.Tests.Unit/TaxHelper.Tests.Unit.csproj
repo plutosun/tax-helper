@@ -10,6 +10,7 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
   </ItemGroup>
 
   <ItemGroup>
@@ -23,6 +24,7 @@
     <ProjectReference Include="..\..\src\TaxHelper.Validation\TaxHelper.Validation.csproj" />
     <ProjectReference Include="..\..\src\TaxHelper.Ai\TaxHelper.Ai.csproj" />
     <ProjectReference Include="..\..\src\TaxHelper.Pipeline\TaxHelper.Pipeline.csproj" />
+    <ProjectReference Include="..\..\src\TaxHelper.Export\TaxHelper.Export.csproj" />
   </ItemGroup>
 
 </Project>
