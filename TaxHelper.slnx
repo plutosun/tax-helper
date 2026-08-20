@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TaxHelper.Ai/TaxHelper.Ai.csproj" />
+    <Project Path="src/TaxHelper.Api/TaxHelper.Api.csproj" />
+    <Project Path="src/TaxHelper.Data/TaxHelper.Data.csproj" />
+    <Project Path="src/TaxHelper.Domain/TaxHelper.Domain.csproj" />
+    <Project Path="src/TaxHelper.Export/TaxHelper.Export.csproj" />
+    <Project Path="src/TaxHelper.Storage/TaxHelper.Storage.csproj" />
+    <Project Path="src/TaxHelper.Tools/TaxHelper.Tools.csproj" />
+    <Project Path="src/TaxHelper.Validation/TaxHelper.Validation.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TaxHelper.Tests.Unit/TaxHelper.Tests.Unit.csproj" />
+  </Folder>
+</Solution>

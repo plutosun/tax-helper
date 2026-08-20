@@ -1,0 +1,59 @@
+<Project>
+
+  <!-- 中央包版本管理：所有 NuGet 版本只在此处声明，csproj 里不写 Version。
+       升级依赖时改一处即可，不会出现同一包在不同项目里版本不一致。 -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup Label="ASP.NET Core / OpenAPI">
+    <!-- 10.0.11 起传递依赖 Microsoft.OpenApi 2.7.5，规避 10.0.10 带入的
+         Microsoft.OpenApi 2.0.0 漏洞 GHSA-v5pm-xwqc-g5wc (NU1903) -->
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
+  </ItemGroup>
+
+  <ItemGroup Label="数据层">
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11" />
+    <!-- 显式钉住 EF Core 核心程序集版本，消除 MSB3277 冲突。
+         起因：Npgsql provider 10.0.3 与 EFCore.NamingConventions 10.0.1 各自依赖
+         EF Core 10.0.4，而 Design 10.0.11 拉的是 10.0.11 —— 同一进程里加载两个
+         版本的 EF Core 会在运行时以难排查的方式失败。
+         靠 CentralPackageTransitivePinningEnabled 把传递依赖也统一到这里的版本。 -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Abstractions" Version="10.0.11" />
+    <!-- 让表名/列名用 snake_case。理由：这是个会被手写 SQL 查询的库
+         （核对 GST 汇总、排查归类问题），Postgres 下 PascalCase 标识符每次都要
+         加双引号，snake_case 不用。ADR-016 -->
+    <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="AI / 文档处理">
+    <PackageVersion Include="OpenAI" Version="2.13.0" />
+    <!-- 包 id 是 PdfPig，不是 UglyToad.PdfPig -->
+    <PackageVersion Include="PdfPig" Version="0.1.15" />
+    <!-- PDF 光栅化兜底（基于 PDFium）。它自带 SkiaSharp 原生资源 -->
+    <PackageVersion Include="PDFtoImage" Version="5.4.0" />
+    <!-- 图片解码/缩放/JPEG 编码。选 SkiaSharp 而非 SixLabors.ImageSharp：
+         ImageSharp 3.x+ 采用 Six Labors Split License，商业主体使用有授权门槛，
+         且 4.x 会在每次 build 输出 license 警告。SkiaSharp 是 MIT，
+         且 PDFtoImage 已经依赖它 —— 用它等于零新增依赖。
+         决策记录见 docs/04-adr.md ADR-013 -->
+    <PackageVersion Include="SkiaSharp" Version="4.150.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="导出 / 导入">
+    <PackageVersion Include="ClosedXML" Version="0.105.1" />
+    <PackageVersion Include="DocumentFormat.OpenXml" Version="3.5.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="测试">
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+  </ItemGroup>
+
+</Project>

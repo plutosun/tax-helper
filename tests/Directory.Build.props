@@ -1,0 +1,17 @@
+<Project>
+
+  <!-- 继承仓库根的公共设置 -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+
+    <!-- 测试项目专属的分析器豁免：
+         CA1707 禁止成员名带下划线 —— 但 Method_Scenario_Expectation 是 xUnit 的
+                标准命名约定，测试名的可读性比命名规范重要。
+         CA1859 要求返回具体类型而非接口以提升性能 —— 测试里用 Stream 做辅助方法
+                返回值是为了覆盖接口契约，微秒级性能无意义。 -->
+    <NoWarn>$(NoWarn);CA1707;CA1859</NoWarn>
+  </PropertyGroup>
+
+</Project>

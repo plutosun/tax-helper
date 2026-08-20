@@ -1,0 +1,29 @@
+<Project>
+
+  <!-- 全解决方案共享设置。单点修改，避免 9 个 csproj 漂移。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- 金额与 GST 计算是本系统的核心正确性来源：
+         把 nullable 相关警告升级为错误，避免 decimal? 静默参与算术。
+         规则背景见 docs/02-business-rules.md -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS8600;CS8602;CS8603;CS8618;CS8625</WarningsAsErrors>
+
+    <!-- 澳洲财年/日期解析必须显式指定 culture，禁止依赖机器 locale。
+         见 docs/02-business-rules.md BR-05 -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+
+    <!-- CA1848 要求所有日志改用 LoggerMessage 源生成委托。对单人本地记账系统
+         这个量级，收益是纳秒级而噪音是每个日志点一条警告 —— 关掉它，
+         保持警告列表里只剩真问题。 -->
+    <NoWarn>$(NoWarn);CA1848</NoWarn>
+  </PropertyGroup>
+
+</Project>

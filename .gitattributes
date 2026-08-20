@@ -1,0 +1,29 @@
+# 统一换行符处理。不设的话 core.autocrlf 会在每次 checkout/add 时告警，
+# 且不同机器上 diff 会出现整文件变更的噪音 —— 这个仓库要跨多个财年维护，
+# 值得一开始就钉住。
+
+# 默认：仓库内存 LF，工作区按平台
+* text=auto eol=lf
+
+# Windows 专属脚本必须是 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制，不做任何转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.zip binary
+*.dll binary
+*.exe binary
+*.pfx binary
+*.snk binary
+
+# 让 GitHub 的语言统计忽略前端构建产物
+src/web/dist/** linguist-generated=true

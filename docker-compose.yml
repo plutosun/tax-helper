@@ -1,0 +1,25 @@
+# 本地开发数据库。生产/Azure 迁移见 docs/05-extension-seams.md
+services:
+  db:
+    image: postgres:17
+    container_name: taxhelper-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-taxhelper}
+      POSTGRES_USER: ${POSTGRES_USER:-taxhelper}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置，请先从 .env.example 复制出 .env}
+      # 让排序/大小写行为与 Azure PostgreSQL 默认一致，避免迁移时行为漂移
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      # 默认 5433，避开本机可能已占用 5432 的 Postgres
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - taxhelper-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-taxhelper} -d ${POSTGRES_DB:-taxhelper}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  taxhelper-pgdata:

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\TaxHelper.Domain\TaxHelper.Domain.csproj" />
+  </ItemGroup>
+
+</Project>
